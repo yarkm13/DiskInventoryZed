@@ -114,6 +114,9 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     func findChild(withID targetID: String) -> FileNode? {
+        if let direct = pathFollowingPrefixes(to: targetID)?.last {
+            return direct
+        }
         var stack = [self]
         while let node = stack.popLast() {
             if node.id == targetID { return node }
@@ -127,6 +130,33 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     func path(to targetID: String) -> [FileNode]? {
+        if let directPath = pathFollowingPrefixes(to: targetID) {
+            return directPath
+        }
+        return pathBySearchingEverything(to: targetID)
+    }
+
+    /// IDs are standardized file paths, so the way down to a target follows the children
+    /// whose path is a prefix of the target. This only visits the target's ancestors, instead
+    /// of the whole tree, which keeps navigation instant even for scans with millions of items.
+    private func pathFollowingPrefixes(to targetID: String) -> [FileNode]? {
+        var result: [FileNode] = [self]
+        var cursor = self
+        while cursor.id != targetID {
+            guard let next = cursor.children.first(where: { child in
+                if child.id == targetID { return true }
+                let prefix = child.id.hasSuffix("/") ? child.id : child.id + "/"
+                return targetID.hasPrefix(prefix)
+            }) else {
+                return nil
+            }
+            result.append(next)
+            cursor = next
+        }
+        return result
+    }
+
+    private func pathBySearchingEverything(to targetID: String) -> [FileNode]? {
         var stack = [self]
         var nodesByID: [String: FileNode] = [id: self]
         var parentByID: [String: String] = [:]

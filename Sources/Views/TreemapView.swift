@@ -20,142 +20,225 @@
 
 import SwiftUI
 
+/// Inputs that change the geometry of the treemap.
+private struct TreemapLayoutKey: Equatable, Sendable {
+    let nodeID: String
+    let size: CGSize
+    let sizeThreshold: Int64
+}
+
+/// Everything that changes what the treemap looks like.
+private struct TreemapRenderKey: Equatable {
+    let layout: TreemapLayoutKey
+    let scale: CGFloat
+    let highlight: ChartHighlight
+    let isStopped: Bool
+    let drawRequest: Int
+}
+
+private struct TreemapRendering {
+    let layout: TreemapLayoutKey
+    let highlight: ChartHighlight
+    let rects: [TreemapRect]
+    let image: RenderedChartImage
+}
+
 struct TreemapView: View {
     let node: FileNode
     @EnvironmentObject var viewModel: AppViewModel
+    @Environment(\.displayScale) private var displayScale
     @State private var hoveredRect: TreemapRect?
     @State private var tooltipPosition: CGPoint = .zero
     @State private var lastHoverPosition: CGPoint = .zero
-    
+    @State private var rendering: TreemapRendering?
+    @State private var isRendering = false
+    @State private var isStopped = false
+    @State private var drawRequest = 0
+
     var body: some View {
         GeometryReader { geometry in
+            let layoutKey = TreemapLayoutKey(
+                nodeID: node.id,
+                size: geometry.size,
+                sizeThreshold: viewModel.sizeThreshold
+            )
+            let renderKey = TreemapRenderKey(
+                layout: layoutKey,
+                scale: displayScale,
+                highlight: ChartHighlight(
+                    selectedExtension: viewModel.selectedExtension,
+                    searchQuery: viewModel.searchQuery
+                ),
+                isStopped: isStopped,
+                drawRequest: drawRequest
+            )
+            // Only interact with a picture that actually shows the current folder.
+            let rects = rendering?.layout == layoutKey ? rendering?.rects ?? [] : []
+            let clickedRect = rects.last(where: { $0.rect.contains(lastHoverPosition) })
+
             ZStack {
-                let rects = calculateTreemap(
-                    node: node,
-                    rect: CGRect(origin: .zero, size: geometry.size)
-                )
-                
-                let clickedRect = rects.last(where: { $0.rect.contains(lastHoverPosition) })
-                
-                Canvas { context, size in
-                    for treemapRect in rects {
-                        let path = Path(treemapRect.rect)
-                        
-                        // Determine opacity based on selection or search query
-                        var opacity: Double = 1.0
-                        if let selectedExt = viewModel.selectedExtension {
-                            let ext = treemapRect.node.extension?.lowercased() ?? ""
-                            if treemapRect.node.isDirectory {
-                                opacity = 0.45
-                            } else if ext != selectedExt.lowercased() {
-                                opacity = 0.12
-                            }
-                        } else if !viewModel.searchQuery.isEmpty {
-                            let matches = treemapRect.node.displayName.localizedCaseInsensitiveContains(viewModel.searchQuery) ||
-                                treemapRect.node.path.localizedCaseInsensitiveContains(viewModel.searchQuery)
-                            if treemapRect.node.isDirectory {
-                                opacity = 0.45
-                            } else if !matches {
-                                opacity = 0.12
-                            }
-                        }
-                        
-                        var localContext = context
-                        localContext.opacity = opacity
-                        localContext.fill(
-                            path,
-                            with: .color(
-                                treemapRect.node.isDirectory
-                                    ? treemapRect.color.opacity(0.72)
-                                    : treemapRect.color
-                            )
-                        )
-                        
-                        let strokePath = Path(treemapRect.rect.insetBy(dx: 0.5, dy: 0.5))
-                        localContext.stroke(
-                            strokePath,
-                            with: .color(.white.opacity(treemapRect.node.isDirectory ? 0.55 : 0.25)),
-                            lineWidth: treemapRect.node.isDirectory ? 1.25 : 0.5
-                        )
-                        
-                        // If the rect is large enough, draw the name of the file/folder
-                        if treemapRect.rect.width > 70 && treemapRect.rect.height > 25 {
-                            let text = Text(treemapRect.node.displayName)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(.white)
-                            localContext.draw(text, at: CGPoint(x: treemapRect.rect.midX, y: treemapRect.rect.midY), anchor: .center)
+                if let rendering, !isStopped {
+                    Image(decorative: rendering.image.image, scale: rendering.image.scale)
+                        .resizable()
+                        .interpolation(.medium)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .opacity(rendering.layout == layoutKey ? 1 : 0.35)
+                        .allowsHitTesting(false)
+                }
+
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { location in
+                        if let rect = rects.last(where: { $0.rect.contains(location) }) {
+                            viewModel.navigateTo(node: rect.node)
                         }
                     }
-                }
-                .onTapGesture { location in
-                    if let rect = rects.last(where: { $0.rect.contains(location) }) {
-                        viewModel.navigateTo(node: rect.node)
+                    .onDrag {
+                        if let hovered = hoveredRect {
+                            return NSItemProvider(object: hovered.node.url as NSURL)
+                        }
+                        return NSItemProvider()
                     }
-                }
-                .onDrag {
-                    if let hovered = hoveredRect {
-                        return NSItemProvider(object: hovered.node.url as NSURL)
-                    }
-                    return NSItemProvider()
-                }
-                .overlay(
-                    GeometryReader { geo in
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let location):
-                                    lastHoverPosition = location
-                                    if let rect = rects.last(where: { $0.rect.contains(location) }) {
-                                        hoveredRect = rect
-                                        tooltipPosition = location
-                                    } else {
-                                        hoveredRect = nil
-                                    }
-                                case .ended:
-                                    hoveredRect = nil
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            lastHoverPosition = location
+                            if let rect = rects.last(where: { $0.rect.contains(location) }) {
+                                if hoveredRect?.id != rect.id || hoveredRect?.node.id != rect.node.id {
+                                    hoveredRect = rect
                                 }
+                                tooltipPosition = location
+                            } else if hoveredRect != nil {
+                                hoveredRect = nil
                             }
-                            .contextMenu {
-                                let target = clickedRect
-                                if let hovered = target {
-                                    Text(hovered.node.displayName)
-                                        .font(.headline)
-                                    
-                                    Divider()
-                                    
-                                    Button("Open") {
-                                        viewModel.openFile(node: hovered.node)
-                                    }
-                                    
-                                    Button("Reveal in Finder") {
-                                        viewModel.revealInFinder(node: hovered.node)
-                                    }
-                                    
-                                    Button("Open Containing Folder") {
-                                        viewModel.openContainingFolder(node: hovered.node)
-                                    }
-                                    
-                                    Button("Move to Trash") {
-                                        viewModel.moveToTrash(node: hovered.node)
-                                    }
-                                } else {
-                                    Text("No item under mouse pointer")
-                                }
-                            }
+                        case .ended:
+                            hoveredRect = nil
+                        }
                     }
-                )
-                
-                if let hovered = hoveredRect {
+                    .contextMenu {
+                        if let hovered = clickedRect {
+                            Text(hovered.node.displayName)
+                                .font(.headline)
+
+                            Divider()
+
+                            Button("Open") {
+                                viewModel.openFile(node: hovered.node)
+                            }
+
+                            Button("Reveal in Finder") {
+                                viewModel.revealInFinder(node: hovered.node)
+                            }
+
+                            Button("Open Containing Folder") {
+                                viewModel.openContainingFolder(node: hovered.node)
+                            }
+
+                            Button("Move to Trash") {
+                                viewModel.moveToTrash(node: hovered.node)
+                            }
+                        } else {
+                            Text("No item under mouse pointer")
+                        }
+                    }
+
+                if let hovered = hoveredRect, !rects.isEmpty {
                     TreemapTooltip(rect: hovered)
                         .position(x: tooltipPosition.x + 10, y: tooltipPosition.y - 10)
+                        .allowsHitTesting(false)
                 }
+
+                if isStopped {
+                    ChartStoppedView {
+                        isStopped = false
+                        drawRequest += 1
+                    }
+                } else if isRendering {
+                    VStack {
+                        Spacer()
+                        ChartProgressOverlay {
+                            isStopped = true
+                        }
+                        .padding(.bottom, 40)
+                    }
+                }
+            }
+            .task(id: renderKey) {
+                await render(key: renderKey)
             }
         }
         .background(Color.black.opacity(0.05))
+        .onChange(of: node.id) { _ in
+            // A new folder always gets drawn; "Stop" only applies to the folder it was pressed on.
+            isStopped = false
+            hoveredRect = nil
+        }
     }
-    
-    private func calculateTreemap(node: FileNode, rect: CGRect) -> [TreemapRect] {
+
+    @MainActor
+    private func render(key: TreemapRenderKey) async {
+        if key.isStopped {
+            isRendering = false
+            hoveredRect = nil
+            return
+        }
+        guard key.layout.size.width > 1, key.layout.size.height > 1 else { return }
+        if let rendering,
+           rendering.layout == key.layout,
+           rendering.highlight == key.highlight,
+           rendering.image.scale == max(1, key.scale) {
+            isRendering = false
+            return
+        }
+
+        // Wait a moment so window resizing and typing in search don't start a redraw per keystroke.
+        do {
+            try await Task.sleep(nanoseconds: 120_000_000)
+        } catch {
+            return
+        }
+        isRendering = true
+
+        let node = self.node
+        let reusableRects = rendering?.layout == key.layout ? rendering?.rects : nil
+        do {
+            let result = try await runChartWork {
+                let rects = try reusableRects ?? TreemapLayoutEngine.layout(
+                    node: node,
+                    size: key.layout.size,
+                    sizeThreshold: key.layout.sizeThreshold
+                )
+                let image = try TreemapLayoutEngine.draw(
+                    rects: rects,
+                    size: key.layout.size,
+                    scale: key.scale,
+                    highlight: key.highlight
+                )
+                return (rects, image)
+            }
+            guard !Task.isCancelled else { return }
+            if rendering?.layout != key.layout {
+                hoveredRect = nil
+            }
+            rendering = TreemapRendering(
+                layout: key.layout,
+                highlight: key.highlight,
+                rects: result.0,
+                image: result.1
+            )
+            isRendering = false
+        } catch is CancellationError {
+            // A newer request (another folder, a resize, or "Stop") replaced this one.
+        } catch {
+            isRendering = false
+        }
+    }
+}
+
+/// Layout and drawing for the treemap. Everything here is safe to run off the main thread.
+enum TreemapLayoutEngine {
+    static func layout(node: FileNode, size: CGSize, sizeThreshold: Int64) throws -> [TreemapRect] {
+        let rect = CGRect(origin: .zero, size: size)
         guard rect.width > 1, rect.height > 1 else { return [] }
 
         let maximumRectangles = 60_000
@@ -163,12 +246,14 @@ struct TreemapView: View {
         let maximumDepth = 64
         var result: [TreemapRect] = []
         result.reserveCapacity(min(4_096, maximumRectangles))
+        var workCounter = 0
 
-        func appendChildren(of parent: FileNode, in parentRect: CGRect, depth: Int) {
+        func appendChildren(of parent: FileNode, in parentRect: CGRect, depth: Int) throws {
             guard depth < maximumDepth,
                   result.count < maximumRectangles else {
                 return
             }
+            try ChartBitmap.checkCancellation(&workCounter, interval: 64)
 
             let availableRectangles = maximumRectangles - result.count
             guard availableRectangles > 0 else { return }
@@ -178,7 +263,7 @@ struct TreemapView: View {
             var eligibleTotalSize: Int64 = 0
             for child in parent.children where
                 child.size > 0 &&
-                (viewModel.sizeThreshold == 0 || child.size >= viewModel.sizeThreshold) {
+                (sizeThreshold == 0 || child.size >= sizeThreshold) {
                 let (sum, overflow) = eligibleTotalSize.addingReportingOverflow(child.size)
                 eligibleTotalSize = overflow ? Int64.max : sum
                 if children.count < availableRectangles {
@@ -199,36 +284,106 @@ struct TreemapView: View {
                     continue
                 }
 
-                result.append(TreemapRect(
-                    node: layout.node,
-                    rect: layout.rect,
-                    color: FileTypeColors.color(for: layout.node),
-                    depth: depth
-                ))
-
-                guard layout.node.isDirectory,
-                      !layout.node.children.isEmpty,
-                      layout.rect.width * layout.rect.height >= minimumExpandableArea,
-                      result.count < maximumRectangles else {
-                    continue
-                }
+                let expands = layout.node.isDirectory &&
+                    !layout.node.children.isEmpty &&
+                    layout.rect.width * layout.rect.height >= minimumExpandableArea &&
+                    result.count + 1 < maximumRectangles
 
                 let inset: CGFloat = min(4, max(1.5, min(layout.rect.width, layout.rect.height) * 0.025))
                 var childRect = layout.rect.insetBy(dx: inset, dy: inset)
-                if layout.rect.height > 26 {
+                var headerHeight: CGFloat = 0
+                if expands && layout.rect.height > 26 {
                     childRect.origin.y += 12
                     childRect.size.height -= 12
+                    headerHeight = childRect.minY - layout.rect.minY
                 }
-                guard childRect.width > 2, childRect.height > 2 else { continue }
-                appendChildren(of: layout.node, in: childRect, depth: depth + 1)
+                let hasChildren = expands && childRect.width > 2 && childRect.height > 2
+
+                result.append(TreemapRect(
+                    id: result.count,
+                    node: layout.node,
+                    rect: layout.rect,
+                    color: FileTypeColors.chartColor(for: layout.node),
+                    depth: depth,
+                    headerHeight: hasChildren ? headerHeight : 0
+                ))
+
+                guard hasChildren else { continue }
+                try appendChildren(of: layout.node, in: childRect, depth: depth + 1)
             }
         }
 
-        appendChildren(of: node, in: rect, depth: 0)
+        try appendChildren(of: node, in: rect, depth: 0)
         return result
     }
 
-    private func squarify(
+    static func draw(
+        rects: [TreemapRect],
+        size: CGSize,
+        scale: CGFloat,
+        highlight: ChartHighlight
+    ) throws -> RenderedChartImage {
+        let label = ChartLabelStyle(size: 10, weight: .medium, color: CGColor(gray: 1, alpha: 1))
+        let headerLabel = ChartLabelStyle(size: 9, weight: .semibold, color: CGColor(gray: 1, alpha: 1))
+        let directoryStroke = CGColor(gray: 1, alpha: 0.55)
+        let fileStroke = CGColor(gray: 1, alpha: 0.25)
+        var workCounter = 0
+
+        return try ChartBitmap.render(size: size, scale: scale) { context in
+            for treemapRect in rects {
+                try ChartBitmap.checkCancellation(&workCounter)
+                let node = treemapRect.node
+                let isDirectory = node.isDirectory
+
+                var opacity: CGFloat = 1
+                if let selectedExtension = highlight.selectedExtension {
+                    if isDirectory {
+                        opacity = 0.45
+                    } else if (node.extension?.lowercased() ?? "") != selectedExtension {
+                        opacity = 0.12
+                    }
+                } else if !highlight.searchQuery.isEmpty {
+                    if isDirectory {
+                        opacity = 0.45
+                    } else if !node.displayName.localizedCaseInsensitiveContains(highlight.searchQuery),
+                              !node.path.localizedCaseInsensitiveContains(highlight.searchQuery) {
+                        opacity = 0.12
+                    }
+                }
+                context.setAlpha(opacity)
+
+                context.setFillColor(treemapRect.color.cgColor(alpha: isDirectory ? 0.72 : 1))
+                context.fill(treemapRect.rect)
+
+                context.setStrokeColor(isDirectory ? directoryStroke : fileStroke)
+                context.setLineWidth(isDirectory ? 1.25 : 0.5)
+                context.stroke(treemapRect.rect.insetBy(dx: 0.5, dy: 0.5))
+
+                if treemapRect.headerHeight > 0 {
+                    // Expanded folder: its title goes in the strip above its children.
+                    let rect = treemapRect.rect
+                    if rect.width > 24 {
+                        headerLabel.drawLeading(
+                            node.displayName,
+                            in: context,
+                            x: rect.minX + 4,
+                            centerY: rect.minY + treemapRect.headerHeight / 2,
+                            maxWidth: rect.width - 8
+                        )
+                    }
+                } else if treemapRect.rect.width > 70 && treemapRect.rect.height > 25 {
+                    label.draw(
+                        node.displayName,
+                        in: context,
+                        center: CGPoint(x: treemapRect.rect.midX, y: treemapRect.rect.midY),
+                        maxWidth: treemapRect.rect.width - 6
+                    )
+                }
+            }
+        }
+    }
+
+    private static func squarify(
         children: [FileNode],
         in rect: CGRect,
         totalSize: Int64
@@ -269,7 +424,7 @@ struct TreemapView: View {
         return layouts
     }
 
-    private func layout(row: [WeightedNode], in rect: CGRect) -> (layouts: [NodeLayout], remainder: CGRect) {
+    private static func layout(row: [WeightedNode], in rect: CGRect) -> (layouts: [NodeLayout], remainder: CGRect) {
         guard !row.isEmpty else { return ([], rect) }
         let rowArea = row.reduce(CGFloat(0)) { $0 + $1.area }
         var layouts: [NodeLayout] = []
@@ -324,12 +479,14 @@ struct TreemapView: View {
     }
 }
 
-struct TreemapRect: Identifiable {
-    let id = UUID()
+struct TreemapRect: Identifiable, Sendable {
+    let id: Int
     let node: FileNode
     let rect: CGRect
-    let color: Color
+    let color: ChartColor
     let depth: Int
+    /// Height of the title strip above this folder's children; 0 when it shows no children.
+    var headerHeight: CGFloat = 0
 }
 
 private struct WeightedNode {
@@ -368,17 +525,17 @@ private struct NodeLayout {
 
 struct TreemapTooltip: View {
     let rect: TreemapRect
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(rect.node.displayName)
                 .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
-            
+
             Text(rect.node.formattedSize)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            
+
             if rect.node.isDirectory {
                 Text("\(rect.node.children.count) items")
                     .font(.system(size: 11))

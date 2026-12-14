@@ -27,63 +27,73 @@ enum ByteFormatter {
 
 enum FileTypeColors {
     static func color(for node: FileNode) -> Color {
+        chartColor(for: node).color
+    }
+
+    static func color(forExtension ext: String) -> Color {
+        chartColor(forExtension: ext).color
+    }
+
+    /// Thread-safe color value, used by the charts when drawing off the main thread.
+    static func chartColor(for node: FileNode) -> ChartColor {
         if node.isDirectory {
             return folderColor(for: node)
         }
-        
+
         guard let ext = node.extension?.lowercased() else {
             return .gray
         }
-        
-        return color(forExtension: ext)
+
+        return chartColor(forExtension: ext)
     }
-    
-    static func color(forExtension ext: String) -> Color {
+
+    static func chartColor(forExtension ext: String) -> ChartColor {
         let normalizedExt = ext.lowercased()
         switch normalizedExt {
         case "jpg", "jpeg", "png", "gif", "bmp", "tiff", "heic", "webp", "svg", "ico":
-            return Color(red: 0.35, green: 0.65, blue: 0.95)
+            return ChartColor(red: 0.35, green: 0.65, blue: 0.95)
         case "mp4", "mov", "avi", "mkv", "wmv", "flv", "webm", "m4v", "mpg", "mpeg":
-            return Color(red: 0.95, green: 0.35, blue: 0.55)
+            return ChartColor(red: 0.95, green: 0.35, blue: 0.55)
         case "mp3", "aac", "wav", "flac", "m4a", "ogg", "wma", "aiff":
-            return Color(red: 0.55, green: 0.35, blue: 0.95)
+            return ChartColor(red: 0.55, green: 0.35, blue: 0.95)
         case "pdf":
-            return Color(red: 0.95, green: 0.55, blue: 0.35)
+            return ChartColor(red: 0.95, green: 0.55, blue: 0.35)
         case "doc", "docx", "txt", "rtf", "pages", "md", "tex":
-            return Color(red: 0.35, green: 0.85, blue: 0.55)
+            return ChartColor(red: 0.35, green: 0.85, blue: 0.55)
         case "xls", "xlsx", "csv", "numbers":
-            return Color(red: 0.35, green: 0.95, blue: 0.65)
+            return ChartColor(red: 0.35, green: 0.95, blue: 0.65)
         case "ppt", "pptx", "keynote":
-            return Color(red: 0.95, green: 0.75, blue: 0.35)
+            return ChartColor(red: 0.95, green: 0.75, blue: 0.35)
         case "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "dmg", "pkg":
-            return Color(red: 0.65, green: 0.65, blue: 0.65)
+            return ChartColor(red: 0.65, green: 0.65, blue: 0.65)
         case "app", "exe", "dll", "so", "dylib":
-            return Color(red: 0.75, green: 0.55, blue: 0.95)
+            return ChartColor(red: 0.75, green: 0.55, blue: 0.95)
         case "swift", "c", "cpp", "h", "m", "mm", "py", "js", "ts", "rb", "go", "rs", "java", "kt", "scala", "php", "html", "css", "xml", "json", "yaml", "toml":
-            return Color(red: 0.35, green: 0.75, blue: 0.95)
+            return ChartColor(red: 0.35, green: 0.75, blue: 0.95)
         default:
             return hashColor(for: normalizedExt)
         }
     }
-    
-    private static func folderColor(for node: FileNode) -> Color {
-        let colors: [Color] = [
-            Color(red: 0.25, green: 0.55, blue: 0.85),
-            Color(red: 0.25, green: 0.75, blue: 0.55),
-            Color(red: 0.85, green: 0.55, blue: 0.25),
-            Color(red: 0.75, green: 0.25, blue: 0.55),
-            Color(red: 0.55, green: 0.25, blue: 0.85),
-        ]
+
+    private static let folderColors: [ChartColor] = [
+        ChartColor(red: 0.25, green: 0.55, blue: 0.85),
+        ChartColor(red: 0.25, green: 0.75, blue: 0.55),
+        ChartColor(red: 0.85, green: 0.55, blue: 0.25),
+        ChartColor(red: 0.75, green: 0.25, blue: 0.55),
+        ChartColor(red: 0.55, green: 0.25, blue: 0.85),
+    ]
+
+    private static func folderColor(for node: FileNode) -> ChartColor {
         // Swift's randomized Hashable seed makes colors jump between launches, and
         // abs(Int.min) can trap. A small stable hash avoids both problems.
-        let index = Int(stableHash(for: node.path) % UInt64(colors.count))
-        return colors[index]
+        let index = Int(stableHash(for: node.path) % UInt64(folderColors.count))
+        return folderColors[index]
     }
-    
-    private static func hashColor(for string: String) -> Color {
+
+    private static func hashColor(for string: String) -> ChartColor {
         let hash = stableHash(for: string)
         let hue = Double(hash % 360) / 360.0
-        return Color(hue: hue, saturation: 0.6, brightness: 0.85)
+        return ChartColor(hue: hue, saturation: 0.6, brightness: 0.85)
     }
 
     private static func stableHash(for string: String) -> UInt64 {
