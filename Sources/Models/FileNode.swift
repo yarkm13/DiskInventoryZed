@@ -182,8 +182,18 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         return nil
     }
 
+    /// The order the scanner gives every folder's children: largest allocation first,
+    /// ties by localized name. Shared so tree edits cannot drift from freshly scanned trees.
+    static func scannerOrder(_ lhs: FileNode, _ rhs: FileNode) -> Bool {
+        if lhs.allocatedSize == rhs.allocatedSize {
+            return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+        }
+        return lhs.allocatedSize > rhs.allocatedSize
+    }
+
     /// Returns a new immutable tree with the requested item removed.
-    /// Only ancestors of the removed item are rebuilt.
+    /// Only ancestors of the removed item are rebuilt. Unaffected siblings are reused by
+    /// reference, and only the one changed child is repositioned in each ancestor.
     func removingDescendant(withID targetID: String) -> FileNode {
         guard targetID != id,
               let targetPath = path(to: targetID),
@@ -192,15 +202,37 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         }
 
         var replacement: FileNode?
+        var childID = targetID
         for ancestor in targetPath.dropLast().reversed() {
-            let childToReplaceID = replacement?.id ?? targetID
-            let updatedChildren = ancestor.children.compactMap { child -> FileNode? in
-                guard child.id == childToReplaceID else { return child }
-                return replacement
+            var updatedChildren = ancestor.children
+            guard let index = updatedChildren.firstIndex(where: { $0.id == childID }) else {
+                return self
             }
-            replacement = ancestor.replacingChildren(updatedChildren)
+            updatedChildren.remove(at: index)
+            if let replacement {
+                let insertIndex = Self.insertionIndex(of: replacement, in: updatedChildren)
+                updatedChildren.insert(replacement, at: insertIndex)
+            }
+            let rebuilt = ancestor.replacingChildren(updatedChildren)
+            replacement = rebuilt
+            childID = rebuilt.id
         }
         return replacement ?? self
+    }
+
+    /// Binary search for the first position whose element should come after `node`.
+    private static func insertionIndex(of node: FileNode, in sortedChildren: [FileNode]) -> Int {
+        var low = 0
+        var high = sortedChildren.count
+        while low < high {
+            let mid = (low + high) / 2
+            if scannerOrder(sortedChildren[mid], node) {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
     }
 
     func descendantCounts() -> (files: Int, directories: Int) {
@@ -208,8 +240,17 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     private func replacingChildren(_ updatedChildren: [FileNode]) -> FileNode {
-        let newLogicalSize = updatedChildren.reduce(Int64(0)) { $0 + $1.logicalSize }
-        let newAllocatedSize = updatedChildren.reduce(Int64(0)) { $0 + $1.allocatedSize }
+        let isContainer = kind == .directory || kind == .package
+        var newLogicalSize = logicalSize
+        var newAllocatedSize = allocatedSize
+        var newFileCount = totalFileCount
+        var newDirectoryCount = totalDirectoryCount
+        if isContainer {
+            newLogicalSize = updatedChildren.reduce(Int64(0)) { $0 + $1.logicalSize }
+            newAllocatedSize = updatedChildren.reduce(Int64(0)) { $0 + $1.allocatedSize }
+            newFileCount = updatedChildren.reduce(0) { $0 + $1.totalFileCount }
+            newDirectoryCount = 1 + updatedChildren.reduce(0) { $0 + $1.totalDirectoryCount }
+        }
 
         return FileNode(
             id: id,
@@ -221,13 +262,13 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
             modificationDate: modificationDate,
             creationDate: creationDate,
             extension: `extension`,
-            logicalSize: isDirectory ? newLogicalSize : logicalSize,
-            allocatedSize: isDirectory ? newAllocatedSize : allocatedSize,
+            logicalSize: newLogicalSize,
+            allocatedSize: newAllocatedSize,
             children: updatedChildren,
             errorDescription: errorDescription,
             isHardLinkDuplicate: isHardLinkDuplicate,
-            totalFileCount: updatedChildren.reduce(0) { $0 + $1.totalFileCount },
-            totalDirectoryCount: 1 + updatedChildren.reduce(0) { $0 + $1.totalDirectoryCount }
+            totalFileCount: newFileCount,
+            totalDirectoryCount: newDirectoryCount
         )
     }
 }

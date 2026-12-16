@@ -320,12 +320,7 @@ final class DiskScanner: Sendable {
                 continue
             }
 
-            let sortedChildren = record.childIDs.compactMap { builtNodes[$0] }.sorted {
-                if $0.allocatedSize == $1.allocatedSize {
-                    return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-                }
-                return $0.allocatedSize > $1.allocatedSize
-            }
+            let sortedChildren = record.childIDs.compactMap { builtNodes[$0] }.sorted(by: FileNode.scannerOrder)
 
             let aggregateLogicalSize = sortedChildren.reduce(Int64(0)) { $0 + $1.logicalSize }
             let aggregateAllocatedSize = sortedChildren.reduce(Int64(0)) { $0 + $1.allocatedSize }

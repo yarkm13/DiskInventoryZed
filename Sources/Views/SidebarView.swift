@@ -162,6 +162,8 @@ struct SidebarRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        // FileNode equality is by ID only, so tie the row to the tree revision to redraw updated sizes.
+        .id(viewModel.treeRevision)
         .tag(node)
         .contextMenu {
             Button("Drill In") {

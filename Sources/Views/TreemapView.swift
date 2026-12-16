@@ -21,10 +21,12 @@
 import SwiftUI
 
 /// Inputs that change the geometry of the treemap.
-private struct TreemapLayoutKey: Equatable, Sendable {
+struct TreemapLayoutKey: Equatable, Sendable {
     let nodeID: String
     let size: CGSize
     let sizeThreshold: Int64
+    /// Identifies the committed tree, so an edited folder with the same ID never reuses old geometry.
+    let revision: Int
 }
 
 /// Everything that changes what the treemap looks like.
@@ -54,13 +56,15 @@ struct TreemapView: View {
     @State private var isRendering = false
     @State private var isStopped = false
     @State private var drawRequest = 0
+    @State private var requestedLayout: TreemapLayoutKey?
 
     var body: some View {
         GeometryReader { geometry in
             let layoutKey = TreemapLayoutKey(
                 nodeID: node.id,
                 size: geometry.size,
-                sizeThreshold: viewModel.sizeThreshold
+                sizeThreshold: viewModel.sizeThreshold,
+                revision: viewModel.treeRevision
             )
             let renderKey = TreemapRenderKey(
                 layout: layoutKey,
@@ -168,6 +172,10 @@ struct TreemapView: View {
             }
         }
         .background(Color.black.opacity(0.05))
+        .onChange(of: viewModel.treeRevision) { _ in
+            // The tree was replaced: old hover, tooltip and drag targets point at stale nodes.
+            hoveredRect = nil
+        }
         .onChange(of: node.id) { _ in
             // A new folder always gets drawn; "Stop" only applies to the folder it was pressed on.
             isStopped = false
@@ -183,6 +191,7 @@ struct TreemapView: View {
             return
         }
         guard key.layout.size.width > 1, key.layout.size.height > 1 else { return }
+        requestedLayout = key.layout
         if let rendering,
            rendering.layout == key.layout,
            rendering.highlight == key.highlight,
@@ -216,7 +225,11 @@ struct TreemapView: View {
                 )
                 return (rects, image)
             }
-            guard !Task.isCancelled else { return }
+            guard ChartRenderGate.accepts(
+                rendered: key.layout,
+                requested: requestedLayout,
+                isCancelled: Task.isCancelled
+            ), key.layout.revision == viewModel.treeRevision else { return }
             if rendering?.layout != key.layout {
                 hoveredRect = nil
             }
