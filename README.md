@@ -4,9 +4,9 @@
 
 A modern, fast, native successor to the classic macOS utility **Disk Inventory X**.
 
-This is not a fork; it is a re-imagination of a kdirstat style treemapping disk utility built for MacOS file discovery. 
-
-License is GPL. 
+This repository is [yarkm13’s fork](https://github.com/yarkm13/DiskInventoryZed) of
+[Disk Inventory Zed](https://github.com/neuralnexus/DiskInventoryZed). The original
+project reimagines Disk Inventory X and KDirStat for macOS.
 
 ## Overview
 
@@ -161,7 +161,13 @@ These classic tools demonstrated that disk usage visualization should be beautif
 
 ## Contributing
 
-Contributions are welcome! This is open source software released under the GPL. Please ensure your contributions comply with the license terms.
+We develop and release this fork from `main`. We keep completed improvements here
+even when upstream takes a different direction. Start fork-only work from this
+repository’s `main`.
+
+For an optional contribution to the original project, start a focused branch
+from a freshly fetched `upstream/main`. Include only that change and its tests.
+Merge the tested branch into the fork’s `main` independently of upstream review.
 
 ## Author
 
