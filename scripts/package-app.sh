@@ -3,8 +3,8 @@ set -euo pipefail
 
 readonly APP_NAME="DiskInventoryZed"
 readonly APP_BUNDLE="${APP_NAME}.app"
-# SwiftPM's release directory varies by build system. Match the universal build flags.
-BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+# Ask SwiftPM for the output directory using the same architectures as build.sh.
+BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 readonly BINARY_PATH="${BIN_DIR}/${APP_NAME}"
 readonly SIGNING_IDENTITY="${SIGNING_IDENTITY:--}"
 
