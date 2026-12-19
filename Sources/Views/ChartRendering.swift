@@ -162,6 +162,15 @@ struct ChartLabelStyle: @unchecked Sendable {
     }
 }
 
+/// Decides whether finished background chart work may replace what is on screen.
+enum ChartRenderGate {
+    /// A bitmap is accepted only if its layout is still the one most recently requested
+    /// (same folder, size, threshold and tree revision) and the work was not cancelled.
+    static func accepts<Key: Equatable>(rendered: Key, requested: Key?, isCancelled: Bool) -> Bool {
+        !isCancelled && requested == rendered
+    }
+}
+
 /// Runs heavy work on a background thread. Cancelling the calling task cancels the work too.
 func runChartWork<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
     let task = Task.detached(priority: .userInitiated) {

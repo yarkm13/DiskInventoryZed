@@ -77,15 +77,17 @@ struct ContentView: View {
                         ScanningView()
                     } else if let node = viewModel.currentNode {
                         Group {
+                            // Pass the revision with the folder. Rebuilt folders keep their ID,
+                            // so a chart reading the revision separately can redraw the old node.
                             if viewModel.viewMode == .treemap {
-                                TreemapView(node: node)
+                                TreemapView(node: node, revision: viewModel.treeRevision)
                             } else if viewModel.viewMode == .sunburst {
-                                SunburstChartView(node: node)
+                                SunburstChartView(node: node, revision: viewModel.treeRevision)
                             } else {
                                 FileListView(node: node)
                             }
                         }
-                        .animation(.easeInOut(duration: 0.25), value: viewModel.currentNode)
+                        .animation(.easeInOut(duration: 0.25), value: viewModel.currentNode?.id)
                         .overlay(alignment: .bottomLeading) {
                             StatusBarView()
                         }

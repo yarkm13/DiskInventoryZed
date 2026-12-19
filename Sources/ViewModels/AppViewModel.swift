@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 import SwiftUI
 
+@MainActor
 struct UserSettings {
     private static let defaults = UserDefaults.standard
 
@@ -93,8 +94,9 @@ final class AppViewModel: ObservableObject {
     @Published var selectedNode: FileNode?
     @Published private(set) var breadcrumb: [FileNode] = []
     @Published private(set) var isScanning = false
-    @Published private(set) var totalFiles = 0
-    @Published private(set) var totalDirectories = 0
+    // Scan progress counts visited entries. The inventory includes every node in the committed tree.
+    var totalFiles: Int { rootNode?.totalFileCount ?? 0 }
+    var totalDirectories: Int { rootNode?.totalDirectoryCount ?? 0 }
     @Published private(set) var scanProgressFiles = 0
     @Published private(set) var scanProgressDirectories = 0
     @Published private(set) var scanProgressUnreadableItems = 0
@@ -144,16 +146,28 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var pendingTrashNode: FileNode?
     @Published private(set) var scanComparison: ScanComparison?
     @Published private(set) var isComparingSnapshot = false
+    /// Increases every time a new tree is committed (finished scan or successful Trash edit).
+    /// It identifies the displayed snapshot even when the root ID stays the same.
+    @Published private(set) var treeRevision = 0
 
+    private let trashItem: (URL) throws -> Void
     private var navigationStack: [FileNode] = []
     private var navigationIndex = -1
     private var activeScanID: UUID?
     private var scanTask: Task<Void, Never>?
-    private var analysisTask: Task<Void, Never>?
+    private var analysisTask: Task<Void, Error>?
     private var searchTask: Task<Void, Never>?
     private var duplicateVerificationTask: Task<Void, Never>?
     private var comparisonTask: Task<Void, Never>?
     private var searchIndex: [SearchIndexEntry] = []
+
+    init(
+        trashItem: @escaping (URL) throws -> Void = {
+            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        }
+    ) {
+        self.trashItem = trashItem
+    }
 
     var canNavigateBack: Bool { navigationIndex > 0 }
     var canNavigateForward: Bool { navigationIndex >= 0 && navigationIndex < navigationStack.count - 1 }
@@ -276,14 +290,6 @@ final class AppViewModel: ObservableObject {
                 guard self.activeScanID == scanID else { return }
 
                 UserSettings.lastScanPath = url.path
-                self.rootNode = result.root
-                self.currentNode = result.root
-                self.selectedNode = nil
-                self.breadcrumb = [result.root]
-                self.navigationStack = [result.root]
-                self.navigationIndex = 0
-                self.totalFiles = result.totalFiles
-                self.totalDirectories = result.totalDirectories
                 self.scanDuration = result.duration
                 self.scanDiagnostics = result.diagnostics
                 self.scanStatusPath = result.root.path
@@ -291,18 +297,7 @@ final class AppViewModel: ObservableObject {
                 self.scanProgressFiles = 0
                 self.scanProgressDirectories = 0
                 self.scanProgressUnreadableItems = 0
-                self.searchResults = []
-                self.extensionStats = []
-                self.largestFiles = []
-                self.oldLargeFiles = []
-                self.duplicateCandidates = []
-                self.verifiedDuplicates = []
-                self.duplicateVerificationProgress = nil
-                self.duplicateVerificationUnreadablePaths = []
-                self.didVerifyDuplicates = false
-                self.searchIndex = []
-                self.scanComparison = nil
-                self.startAnalysis(for: result.root, scanID: scanID)
+                self.commitTree(result.root, afterRemoving: nil)
             } catch is CancellationError {
                 if self.activeScanID == scanID {
                     self.isScanning = false
@@ -401,8 +396,13 @@ final class AppViewModel: ObservableObject {
     }
 
     func moveToTrash(node: FileNode) {
+        guard !isScanning else { return }
         if let safetyError = cleanupSafetyError(for: node) {
             presentError(safetyError)
+            return
+        }
+        guard belongsToCurrentSnapshot(node) else {
+            presentError(Self.staleItemMessage)
             return
         }
 
@@ -414,37 +414,112 @@ final class AppViewModel: ObservableObject {
     }
 
     func confirmMoveToTrash() {
-        guard let node = pendingTrashNode else { return }
+        guard !isScanning, let node = pendingTrashNode else { return }
         pendingTrashNode = nil
         if let safetyError = cleanupSafetyError(for: node) {
             presentError(safetyError)
             return
         }
+        guard let oldRoot = rootNode, belongsToCurrentSnapshot(node) else {
+            presentError(Self.staleItemMessage)
+            return
+        }
 
         do {
-            try FileManager.default.trashItem(at: node.url, resultingItemURL: nil)
-            guard let rootNode else { return }
-
-            let removedCounts = node.descendantCounts()
-            let currentID = currentNode?.id
-            let updatedRoot = rootNode.removingDescendant(withID: node.id)
-            self.rootNode = updatedRoot
-            totalFiles = max(0, totalFiles - removedCounts.files)
-            totalDirectories = max(0, totalDirectories - removedCounts.directories)
-
-            let nextCurrent = currentID.flatMap { updatedRoot.findChild(withID: $0) } ?? updatedRoot
-            currentNode = nextCurrent
-            breadcrumb = updatedRoot.path(to: nextCurrent.id) ?? [updatedRoot]
-            selectedNode = nil
-            navigationStack = breadcrumb
-            navigationIndex = navigationStack.count - 1
-
-            if let scanID = activeScanID {
-                startAnalysis(for: updatedRoot, scanID: scanID)
-            }
+            try trashItem(node.url)
         } catch {
             presentError("Failed to move to Trash: \(error.localizedDescription)")
+            return
         }
+
+        commitTree(oldRoot.removingDescendant(withID: node.id), afterRemoving: node.id)
+    }
+
+    private static let staleItemMessage = "The item changed since the confirmation was requested. Try again."
+
+    /// The node must be the very object in the displayed tree, not just share an ID with it.
+    private func belongsToCurrentSnapshot(_ node: FileNode) -> Bool {
+        rootNode?.findChild(withID: node.id) === node
+    }
+
+    /// Shows a fixture without scanning and lets tests await its analysis.
+    @discardableResult
+    func loadSnapshotForTesting(root: FileNode) -> Task<Void, Error>? {
+        commitTree(root, afterRemoving: nil)
+        return analysisTask
+    }
+
+    /// The single place where a new tree becomes the displayed snapshot.
+    /// With `removedID == nil` (a finished scan) navigation starts over at the root. After a Trash
+    /// edit the current folder, history and selection are rebound to the new tree instead.
+    private func commitTree(_ newRoot: FileNode, afterRemoving removedID: String?) {
+        analysisTask?.cancel()
+        analysisTask = nil
+        searchTask?.cancel()
+        searchTask = nil
+        duplicateVerificationTask?.cancel()
+        duplicateVerificationTask = nil
+        comparisonTask?.cancel()
+        comparisonTask = nil
+
+        let oldBreadcrumb = breadcrumb
+        let oldStack = navigationStack
+        let oldIndex = navigationIndex
+        let oldSelection = selectedNode
+
+        func reboundNode(_ id: String) -> FileNode? {
+            if let removedID, id == removedID || id.hasPrefix(removedID.hasSuffix("/") ? removedID : removedID + "/") {
+                return nil
+            }
+            return newRoot.findChild(withID: id)
+        }
+
+        treeRevision += 1
+        rootNode = newRoot
+
+        if removedID == nil {
+            currentNode = newRoot
+            selectedNode = nil
+            breadcrumb = [newRoot]
+            navigationStack = [newRoot]
+            navigationIndex = 0
+        } else {
+            // Nearest surviving folder: the deepest breadcrumb entry that still exists.
+            let current = oldBreadcrumb.reversed().lazy.compactMap { reboundNode($0.id) }.first ?? newRoot
+            currentNode = current
+            breadcrumb = newRoot.path(to: current.id) ?? [newRoot]
+            selectedNode = oldSelection.flatMap { reboundNode($0.id) }
+
+            var stack: [FileNode] = []
+            var index = -1
+            for (position, entry) in oldStack.enumerated() {
+                if let node = reboundNode(entry.id), stack.last?.id != node.id {
+                    stack.append(node)
+                }
+                if position == oldIndex { index = stack.count - 1 }
+            }
+            if index < 0 || stack[index].id != current.id {
+                stack = index >= 0 ? Array(stack[0...index]) : []
+                if stack.last?.id != current.id { stack.append(current) }
+                index = stack.count - 1
+            }
+            navigationStack = stack
+            navigationIndex = index
+        }
+
+        searchResults = []
+        extensionStats = []
+        largestFiles = []
+        oldLargeFiles = []
+        duplicateCandidates = []
+        verifiedDuplicates = []
+        duplicateVerificationProgress = nil
+        duplicateVerificationUnreadablePaths = []
+        didVerifyDuplicates = false
+        searchIndex = []
+        scanComparison = nil
+        isComparingSnapshot = false
+        startAnalysis(for: newRoot, revision: treeRevision)
     }
 
     func verifyDuplicateCandidates() {
@@ -458,7 +533,7 @@ final class AppViewModel: ObservableObject {
         }
 
         let candidates = duplicateCandidates
-        let rootID = rootNode?.id
+        let revision = treeRevision
         didVerifyDuplicates = false
         verifiedDuplicates = []
         duplicateVerificationUnreadablePaths = []
@@ -472,20 +547,20 @@ final class AppViewModel: ObservableObject {
         duplicateVerificationTask = Task { [weak self] in
             do {
                 let result = try await DuplicateVerifier.verify(candidates: candidates) { [weak self] progress in
-                    guard let self, self.rootNode?.id == rootID else { return }
+                    guard let self, self.treeRevision == revision else { return }
                     self.duplicateVerificationProgress = progress
                 }
                 try Task.checkCancellation()
-                guard let self, self.rootNode?.id == rootID else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.verifiedDuplicates = result.groups
                 self.duplicateVerificationUnreadablePaths = result.unreadablePaths
                 self.duplicateVerificationProgress = nil
                 self.didVerifyDuplicates = true
             } catch is CancellationError {
-                guard let self else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.duplicateVerificationProgress = nil
             } catch {
-                guard let self else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.duplicateVerificationProgress = nil
                 self.presentError("Duplicate verification failed: \(error.localizedDescription)")
             }
@@ -501,6 +576,7 @@ final class AppViewModel: ObservableObject {
     func compareWithSnapshot(at url: URL) {
         comparisonTask?.cancel()
         guard let rootNode else { return }
+        let revision = treeRevision
         isComparingSnapshot = true
         scanComparison = nil
 
@@ -512,14 +588,14 @@ final class AppViewModel: ObservableObject {
                 }.value
 
                 try Task.checkCancellation()
-                guard let self, self.rootNode === rootNode else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.scanComparison = comparison
                 self.isComparingSnapshot = false
             } catch is CancellationError {
-                guard let self else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.isComparingSnapshot = false
             } catch {
-                guard let self else { return }
+                guard let self, self.treeRevision == revision else { return }
                 self.isComparingSnapshot = false
                 self.presentError("Failed to compare snapshot: \(error.localizedDescription)")
             }
@@ -579,19 +655,16 @@ final class AppViewModel: ObservableObject {
         scheduleSearch()
     }
 
-    private func startAnalysis(for root: FileNode, scanID: UUID) {
+    private func startAnalysis(for root: FileNode, revision: Int) {
         analysisTask?.cancel()
         isAnalyzing = true
 
-        analysisTask = Task { [weak self] in
-            let analysis = await Task.detached(priority: .userInitiated) {
-                Self.analyze(root: root)
-            }.value
+        analysisTask = Task(priority: .userInitiated) { [weak self] in
+            let analysis = try await Self.analyze(root: root)
 
             guard let self,
                   !Task.isCancelled,
-                  self.activeScanID == scanID,
-                  self.rootNode?.id == root.id else {
+                  self.treeRevision == revision else {
                 return
             }
 
@@ -616,6 +689,7 @@ final class AppViewModel: ObservableObject {
         }
 
         let index = searchIndex
+        let revision = treeRevision
         let scopePath = searchScope == .currentFolder ? (currentNode?.path ?? "") : ""
         searchTask = Task { [weak self] in
             do {
@@ -650,6 +724,7 @@ final class AppViewModel: ObservableObject {
 
             guard let self,
                   !Task.isCancelled,
+                  self.treeRevision == revision,
                   self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else {
                 return
             }
@@ -657,7 +732,19 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    nonisolated private static func analyze(root: FileNode) -> ScanAnalysis {
+    // Run off the main actor in the caller's task so a new revision cancels the work itself.
+    nonisolated private static func analyze(root: FileNode) async throws -> ScanAnalysis {
+        try Task.checkCancellation()
+        var steps = 0
+        func checkCancellationPeriodically() throws {
+            steps += 1
+            if steps.isMultiple(of: 1_024) { try Task.checkCancellation() }
+        }
+        func largerFirst(_ lhs: FileNode, _ rhs: FileNode) throws -> Bool {
+            try checkCancellationPeriodically()
+            return lhs.size > rhs.size
+        }
+
         var extensions: [String: ExtensionAggregate] = [:]
         var files: [FileNode] = []
         var searchIndex: [SearchIndexEntry] = []
@@ -666,6 +753,7 @@ final class AppViewModel: ObservableObject {
 
         var stack = [root]
         while let node = stack.popLast() {
+            try checkCancellationPeriodically()
             searchIndex.append(SearchIndexEntry(
                 node: node,
                 path: node.path,
@@ -699,28 +787,41 @@ final class AppViewModel: ObservableObject {
             }
         }
 
-        let largestFiles = files.sorted { $0.size > $1.size }.prefix(100)
-        let oldLargeFiles = files
+        try Task.checkCancellation()
+        let largestFiles = try files.sorted(by: largerFirst).prefix(100)
+        let oldLargeFiles = try files
             .filter {
-                $0.size >= 100_000_000 &&
-                ($0.modificationDate ?? .distantFuture) < oldFileCutoff
+                try checkCancellationPeriodically()
+                return $0.size >= 100_000_000 &&
+                    ($0.modificationDate ?? .distantFuture) < oldFileCutoff
             }
-            .sorted { $0.size > $1.size }
+            .sorted(by: largerFirst)
             .prefix(100)
 
-        let candidates = duplicateGroups.compactMap { key, matches -> DuplicateCandidate? in
+        try Task.checkCancellation()
+        let candidates = try duplicateGroups.compactMap { key, matches -> DuplicateCandidate? in
+            try checkCancellationPeriodically()
             guard matches.count > 1, let first = matches.first else { return nil }
             return DuplicateCandidate(
                 id: key,
                 fileSize: first.logicalSize,
-                files: matches.sorted { $0.path < $1.path }
+                files: try matches.sorted {
+                    try checkCancellationPeriodically()
+                    return $0.path < $1.path
+                }
             )
         }
-        .sorted { $0.potentialSavings > $1.potentialSavings }
+        .sorted {
+            try checkCancellationPeriodically()
+            return $0.potentialSavings > $1.potentialSavings
+        }
         .prefix(500)
 
         return ScanAnalysis(
-            extensions: extensions.values.sorted { $0.totalSize > $1.totalSize },
+            extensions: try extensions.values.sorted {
+                try checkCancellationPeriodically()
+                return $0.totalSize > $1.totalSize
+            },
             largestFiles: Array(largestFiles),
             oldLargeFiles: Array(oldLargeFiles),
             duplicateCandidates: Array(candidates),

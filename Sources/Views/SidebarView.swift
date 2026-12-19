@@ -185,6 +185,7 @@ struct SidebarRow: View {
             Button("Move to Trash") {
                 viewModel.moveToTrash(node: node)
             }
+            .disabled(viewModel.isScanning)
             
             Divider()
             
