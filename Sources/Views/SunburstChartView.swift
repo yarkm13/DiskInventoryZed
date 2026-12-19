@@ -45,6 +45,7 @@ private struct SunburstRendering {
 
 struct SunburstChartView: View {
     let node: FileNode
+    let revision: Int
     @EnvironmentObject var viewModel: AppViewModel
     @Environment(\.displayScale) private var displayScale
     @State private var hoveredNode: FileNode?
@@ -63,7 +64,7 @@ struct SunburstChartView: View {
                 nodeID: node.id,
                 size: geometry.size,
                 sizeThreshold: viewModel.sizeThreshold,
-                revision: viewModel.treeRevision
+                revision: revision
             )
             let renderKey = SunburstRenderKey(
                 layout: layoutKey,
@@ -196,7 +197,7 @@ struct SunburstChartView: View {
             }
         }
         .background(Color.black.opacity(0.02))
-        .onChange(of: viewModel.treeRevision) { _ in
+        .onChange(of: revision) { _ in
             // The tree was replaced: old hover, tooltip and drag targets point at stale nodes.
             hoveredNode = nil
         }

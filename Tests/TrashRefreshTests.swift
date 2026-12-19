@@ -2,9 +2,7 @@ import Foundation
 import XCTest
 @testable import DiskInventoryZed
 
-/// Exercises the state change after a successful Move to Trash, without the file system Trash
-/// and without a scanner. The fixture files are real (the safety checks require them), but the
-/// Trash operation is simulated.
+/// The fixture files are real for the safety checks. The Trash operation is simulated.
 @MainActor
 final class TrashRefreshTests: XCTestCase {
     private struct TrashFailure: LocalizedError {
@@ -215,6 +213,46 @@ final class TrashRefreshTests: XCTestCase {
         XCTAssertEqual(viewModel.treeRevision, revision)
     }
 
+    func testRescanClearsPendingTrashAndBlocksNewRequestsUntilCancelled() throws {
+        let fx = try makeFixture()
+        let viewModel = makeViewModel()
+        viewModel.loadSnapshotForTesting(root: fx.root)
+        let revision = viewModel.treeRevision
+        viewModel.moveToTrash(node: fx.b)
+        XCTAssertTrue(viewModel.pendingTrashNode === fx.b)
+
+        viewModel.rescan()
+        XCTAssertTrue(viewModel.isScanning)
+        XCTAssertNil(viewModel.pendingTrashNode)
+        viewModel.confirmMoveToTrash()
+        viewModel.moveToTrash(node: fx.f1)
+        XCTAssertNil(viewModel.pendingTrashNode)
+        viewModel.confirmMoveToTrash()
+        XCTAssertTrue(trashedURLs.isEmpty)
+        XCTAssertEqual(viewModel.treeRevision, revision)
+        XCTAssertTrue(viewModel.rootNode === fx.root)
+
+        viewModel.cancelScan()
+        trash(fx.f1, in: viewModel)
+        XCTAssertEqual(trashedURLs, [fx.f1.url])
+        XCTAssertEqual(viewModel.treeRevision, revision + 1)
+    }
+
+    func testTrashCancelsSupersededAnalysis() async throws {
+        let fx = try makeFixture()
+        let viewModel = makeViewModel()
+        let previous = try XCTUnwrap(viewModel.loadSnapshotForTesting(root: fx.root))
+        // Stay on the main actor until the edit so cancellation precedes the first walk.
+        trash(fx.f1, in: viewModel)
+        do {
+            try await previous.value
+            XCTFail("Obsolete analysis ran to completion")
+        } catch is CancellationError {}
+
+        try await waitForAnalysis(viewModel)
+        XCTAssertFalse(viewModel.largestFiles.contains { $0.id == fx.f1.id })
+    }
+
     func testTrashFailureLeavesTheSnapshotUnchanged() throws {
         let fx = try makeFixture()
         let viewModel = makeViewModel(failing: true)
@@ -283,6 +321,10 @@ final class TrashRefreshTests: XCTestCase {
         trash(fx.b, in: viewModel)
 
         let root = try XCTUnwrap(viewModel.rootNode)
+        XCTAssertEqual(viewModel.totalFiles, root.totalFileCount)
+        XCTAssertEqual(viewModel.totalDirectories, root.totalDirectoryCount)
+        XCTAssertEqual(viewModel.totalFiles, 3)
+        XCTAssertEqual(viewModel.totalDirectories, 3)
         XCTAssertEqual(viewModel.currentNode?.id, fx.a.id)
         XCTAssertTrue(viewModel.currentNode === root.findChild(withID: fx.a.id))
         XCTAssertEqual(viewModel.breadcrumb.map(\.id), [fx.root.id, fx.a.id])

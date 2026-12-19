@@ -198,6 +198,20 @@ final class FileNodeTests: XCTestCase {
         return EditFixture(root: root, a: a, b: b, c: c, f1: f1, f2: f2, a1: a1, c1: c1, hardLink: hardLink)
     }
 
+    func testRebuiltFoldersKeepTheirIDsButCompareUnequalEvenWhenSizeIsUnchanged() throws {
+        let fx = makeEditFixture()
+        let updated = fx.root.removingDescendant(withID: fx.hardLink.id)
+        let newC = try XCTUnwrap(updated.findChild(withID: fx.c.id))
+
+        XCTAssertEqual(updated.id, fx.root.id)
+        XCTAssertNotEqual(updated, fx.root)
+        XCTAssertEqual(newC.id, fx.c.id)
+        XCTAssertEqual(newC.allocatedSize, fx.c.allocatedSize)
+        XCTAssertNotEqual(newC, fx.c)
+        XCTAssertEqual(Set([newC, fx.c]).count, 2)
+        XCTAssertEqual(updated.findChild(withID: fx.a.id), fx.a)
+    }
+
     func testRemovingFileUpdatesEveryAncestorAndRepositionsShrunkChild() {
         let fx = makeEditFixture()
         assertAggregates(fx.b, logical: 150, allocated: 6_144, files: 2, directories: 1, "B before")

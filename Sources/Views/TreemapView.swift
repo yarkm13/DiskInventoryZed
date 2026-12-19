@@ -47,6 +47,7 @@ private struct TreemapRendering {
 
 struct TreemapView: View {
     let node: FileNode
+    let revision: Int
     @EnvironmentObject var viewModel: AppViewModel
     @Environment(\.displayScale) private var displayScale
     @State private var hoveredRect: TreemapRect?
@@ -64,7 +65,7 @@ struct TreemapView: View {
                 nodeID: node.id,
                 size: geometry.size,
                 sizeThreshold: viewModel.sizeThreshold,
-                revision: viewModel.treeRevision
+                revision: revision
             )
             let renderKey = TreemapRenderKey(
                 layout: layoutKey,
@@ -172,7 +173,7 @@ struct TreemapView: View {
             }
         }
         .background(Color.black.opacity(0.05))
-        .onChange(of: viewModel.treeRevision) { _ in
+        .onChange(of: revision) { _ in
             // The tree was replaced: old hover, tooltip and drag targets point at stale nodes.
             hoveredRect = nil
         }

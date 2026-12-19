@@ -94,8 +94,6 @@ struct FileListRow: View {
             }
         }
         .padding(.vertical, 4)
-        // FileNode equality is by ID only, so tie the row to the tree revision to redraw updated sizes.
-        .id(viewModel.treeRevision)
         .contextMenu {
             Button("Open File / Folder") {
                 viewModel.openFile(node: node)

@@ -105,12 +105,14 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         )
     }
 
+    // The path ID stays stable for navigation and outline expansion. Each rebuilt
+    // folder is a distinct immutable value so SwiftUI refreshes its size and children.
     static func == (lhs: FileNode, rhs: FileNode) -> Bool {
-        lhs.id == rhs.id
+        lhs === rhs
     }
 
     func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
+        hasher.combine(ObjectIdentifier(self))
     }
 
     func findChild(withID targetID: String) -> FileNode? {
