@@ -89,7 +89,30 @@ struct DuplicateCandidate: Identifiable, Hashable, Sendable {
 
 @MainActor
 final class AppViewModel: ObservableObject {
-    @Published private(set) var rootNode: FileNode?
+    private let catalog: CleanupCatalog?
+    private(set) var cleanupResolver: CleanupResolver?
+    @Published private(set) var rootNode: FileNode? {
+        didSet {
+            cleanupResolver = rootNode.map { CleanupResolver(root: $0, catalog: catalog) }
+        }
+    }
+    @Published private var selectedPalette: ColorPalette = .fileType
+    var colorPalette: ColorPalette {
+        get { selectedPalette }
+        set { selectedPalette = guidanceAvailable ? newValue : .fileType }
+    }
+
+    var guidanceAvailable: Bool { catalog != nil }
+
+    func cleanupMetadata(for node: FileNode) -> CleanupMetadata? {
+        cleanupResolver?.metadata(for: node)
+    }
+
+    /// The guidance cursor for a chart's root node, only while guidance colors are shown.
+    func chartCursor(for node: FileNode) -> CleanupCursor? {
+        colorPalette == .cleanupGuidance ? cleanupResolver?.cursor(for: node) : nil
+    }
+
     @Published private(set) var currentNode: FileNode?
     @Published var selectedNode: FileNode?
     @Published private(set) var breadcrumb: [FileNode] = []
@@ -120,6 +143,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var searchResults: [FileNode] = []
     @Published private(set) var extensionStats: [ExtensionStat] = []
     @Published var selectedExtension: String?
+    @Published var selectedCategory: CleanupCategory?
     @Published var sizeThreshold: Int64 = UserSettings.sizeThreshold {
         didSet { UserSettings.sizeThreshold = sizeThreshold }
     }
@@ -162,10 +186,12 @@ final class AppViewModel: ObservableObject {
     private var searchIndex: [SearchIndexEntry] = []
 
     init(
+        catalog: CleanupCatalog? = .bundled,
         trashItem: @escaping (URL) throws -> Void = {
             try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
         }
     ) {
+        self.catalog = catalog
         self.trashItem = trashItem
     }
 

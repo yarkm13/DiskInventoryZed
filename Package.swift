@@ -11,7 +11,7 @@ let package = Package(
         .executableTarget(
             name: "DiskInventoryZed",
             path: "Sources",
-            exclude: []
+            resources: [.copy("Resources/CleanupRules.json")]
         ),
         .testTarget(
             name: "DiskInventoryZedTests",

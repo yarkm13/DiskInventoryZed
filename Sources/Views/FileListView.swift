@@ -23,8 +23,10 @@ struct FileListView: View {
     @EnvironmentObject var viewModel: AppViewModel
     
     var body: some View {
+        let browsing = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let parent = browsing ? viewModel.cleanupResolver?.cursor(for: node) : nil
         List(viewModel.filteredChildren, selection: selectedNodeBinding) { child in
-            FileListRow(node: child)
+            FileListRow(node: child, parent: parent)
                 .tag(child)
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -51,12 +53,12 @@ struct FileListView: View {
 
 struct FileListRow: View {
     let node: FileNode
+    let parent: CleanupCursor?
     @EnvironmentObject var viewModel: AppViewModel
     
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: node.isDirectory ? "folder" : "doc")
-                .foregroundStyle(FileTypeColors.color(for: node))
+            ItemIcon(node: node, symbol: node.isDirectory ? "folder" : "doc", cursor: parent?.child(node))
                 .font(.system(size: 16))
                 .frame(width: 24)
             

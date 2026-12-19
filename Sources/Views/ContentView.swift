@@ -247,49 +247,72 @@ struct ToolbarView: View {
                     }
                 }
             }
-            .frame(minWidth: 120)
-            
-            Spacer()
+            .frame(minWidth: 100)
 
-            if !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Picker("Search Scope", selection: $viewModel.searchScope) {
-                    ForEach(AppViewModel.SearchScope.allCases, id: \.self) { scope in
-                        Text(scope.rawValue)
+            // Don't let the widest set of controls dictate the split view's minimum width.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    searchScope
+                    viewPicker.pickerStyle(.segmented)
+                    filters
+                }
+                .controlSize(.small)
+                .fixedSize()
+
+                HStack(spacing: 12) {
+                    viewPicker.pickerStyle(.segmented)
+                    Menu("Filter & Sort") {
+                        searchScope
+                        filters
                     }
                 }
-                .pickerStyle(.menu)
-                .frame(width: 125)
-            }
-            
-            Picker("View", selection: $viewModel.viewMode) {
-                ForEach(AppViewModel.ViewMode.allCases, id: \.self) { mode in
-                    Label(mode.rawValue, systemImage: mode.icon)
+                .fixedSize()
+
+                Menu("View & Filters") {
+                    viewPicker
+                    searchScope
+                    filters
                 }
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            
-            Picker("Min Size", selection: $viewModel.sizeThreshold) {
-                Text("All Sizes").tag(Int64(0))
-                Text("> 1 MB").tag(Int64(1_000_000))
-                Text("> 10 MB").tag(Int64(10_000_000))
-                Text("> 100 MB").tag(Int64(100_000_000))
-                Text("> 1 GB").tag(Int64(1_000_000_000))
-            }
-            .pickerStyle(.menu)
-            .frame(width: 110)
-            
-            Picker("Sort", selection: $viewModel.sortOrder) {
-                ForEach(AppViewModel.SortOrder.allCases, id: \.self) { order in
-                    Text(order.rawValue)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(minWidth: 140, idealWidth: 180)
+            .layoutPriority(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial)
+    }
+
+    private var viewPicker: some View {
+        Picker("View", selection: $viewModel.viewMode) {
+            ForEach(AppViewModel.ViewMode.allCases, id: \.self) { mode in
+                Label(mode.rawValue, systemImage: mode.icon)
+            }
+        }
+    }
+
+    @ViewBuilder private var searchScope: some View {
+        if !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Picker("Search Scope", selection: $viewModel.searchScope) {
+                ForEach(AppViewModel.SearchScope.allCases, id: \.self) { scope in
+                    Text(scope.rawValue)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var filters: some View {
+        Picker("Min Size", selection: $viewModel.sizeThreshold) {
+            Text("All Sizes").tag(Int64(0))
+            Text("> 1 MB").tag(Int64(1_000_000))
+            Text("> 10 MB").tag(Int64(10_000_000))
+            Text("> 100 MB").tag(Int64(100_000_000))
+            Text("> 1 GB").tag(Int64(1_000_000_000))
+        }
+        Picker("Sort", selection: $viewModel.sortOrder) {
+            ForEach(AppViewModel.SortOrder.allCases, id: \.self) { order in
+                Text(order.rawValue)
+            }
+        }
     }
 }
 

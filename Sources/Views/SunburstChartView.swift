@@ -25,6 +25,7 @@ struct SunburstLayoutKey: Equatable, Sendable {
     let sizeThreshold: Int64
     /// Identifies the committed tree, so an edited folder with the same ID never reuses old geometry.
     let revision: Int
+    var palette: ColorPalette = .fileType
 }
 
 /// Everything that changes what the sunburst looks like.
@@ -64,14 +65,16 @@ struct SunburstChartView: View {
                 nodeID: node.id,
                 size: geometry.size,
                 sizeThreshold: viewModel.sizeThreshold,
-                revision: revision
+                revision: revision,
+                palette: viewModel.colorPalette
             )
             let renderKey = SunburstRenderKey(
                 layout: layoutKey,
                 scale: displayScale,
                 highlight: ChartHighlight(
                     selectedExtension: viewModel.selectedExtension,
-                    searchQuery: viewModel.searchQuery
+                    searchQuery: viewModel.searchQuery,
+                    selectedCategory: layoutKey.palette == .cleanupGuidance ? viewModel.selectedCategory : nil
                 ),
                 isStopped: isStopped,
                 drawRequest: drawRequest
@@ -246,12 +249,14 @@ struct SunburstChartView: View {
 
         let node = self.node
         let reusableSlices = rendering?.layout == key.layout ? rendering?.slices : nil
+        let cursor = reusableSlices == nil ? viewModel.chartCursor(for: node) : nil
         do {
             let result = try await runChartWork {
                 let center = CGPoint(x: key.layout.size.width / 2, y: key.layout.size.height / 2)
                 let slices = try reusableSlices ?? SunburstLayoutEngine.layout(
                     node: node,
-                    sizeThreshold: key.layout.sizeThreshold
+                    sizeThreshold: key.layout.sizeThreshold,
+                    cursor: cursor
                 )
                 let image = try SunburstLayoutEngine.draw(
                     slices: slices,
@@ -290,7 +295,7 @@ enum SunburstLayoutEngine {
     /// Radius of the circle in the middle that stands for the current folder.
     static let centerRadius: CGFloat = 40
 
-    static func layout(node: FileNode, sizeThreshold: Int64) throws -> [SunburstSlice] {
+    static func layout(node: FileNode, sizeThreshold: Int64, cursor: CleanupCursor? = nil) throws -> [SunburstSlice] {
         var slices: [SunburstSlice] = []
         var workCounter = 0
 
@@ -298,7 +303,7 @@ enum SunburstLayoutEngine {
         let ringWidth = 50.0
         let baseRadius = 45.0
 
-        func processNodeChildren(parent: FileNode, depth: Int, startAngle: Double, endAngle: Double) throws {
+        func processNodeChildren(parent: FileNode, depth: Int, startAngle: Double, endAngle: Double, cursor: CleanupCursor?) throws {
             guard depth < maxDepth else { return }
             try ChartBitmap.checkCancellation(&workCounter, interval: 64)
 
@@ -323,6 +328,8 @@ enum SunburstLayoutEngine {
 
                 // Only draw visible slices (> 0.5 degrees)
                 if span > 0.5 {
+                    let childCursor = cursor?.child(child)
+                    let category = childCursor?.category
                     slices.append(SunburstSlice(
                         id: slices.count,
                         node: child,
@@ -330,18 +337,22 @@ enum SunburstLayoutEngine {
                         endAngle: nextAngle,
                         innerRadius: innerRadius,
                         outerRadius: outerRadius,
-                        color: FileTypeColors.chartColor(for: child)
+                        color: category?.chartColor ?? FileTypeColors.chartColor(for: child),
+                        category: category
                     ))
 
                     if child.isDirectory {
-                        try processNodeChildren(parent: child, depth: depth + 1, startAngle: currentAngle, endAngle: nextAngle)
+                        try processNodeChildren(
+                            parent: child, depth: depth + 1, startAngle: currentAngle,
+                            endAngle: nextAngle, cursor: childCursor
+                        )
                     }
                 }
                 currentAngle = nextAngle
             }
         }
 
-        try processNodeChildren(parent: node, depth: 0, startAngle: 0.0, endAngle: 360.0)
+        try processNodeChildren(parent: node, depth: 0, startAngle: 0.0, endAngle: 360.0, cursor: cursor)
         return slices
     }
 
@@ -361,7 +372,9 @@ enum SunburstLayoutEngine {
                 try ChartBitmap.checkCancellation(&workCounter)
 
                 var opacity: CGFloat = 1
-                if let selectedExtension = highlight.selectedExtension {
+                if let selectedCategory = highlight.selectedCategory {
+                    if slice.category != selectedCategory { opacity = 0.15 }
+                } else if let selectedExtension = highlight.selectedExtension {
                     if (slice.node.extension?.lowercased() ?? "") != selectedExtension {
                         opacity = 0.15
                     }
@@ -462,6 +475,7 @@ struct SunburstSlice: Identifiable, Sendable {
     let innerRadius: Double
     let outerRadius: Double
     let color: ChartColor
+    let category: CleanupCategory?
 }
 
 struct SunburstTooltip: View {
@@ -486,6 +500,7 @@ struct SunburstTooltip: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
+            GuidanceDetails(node: node)
         }
         .padding(8)
         .background(.ultraThinMaterial)

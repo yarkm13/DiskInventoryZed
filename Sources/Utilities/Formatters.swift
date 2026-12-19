@@ -25,6 +25,51 @@ enum ByteFormatter {
     }
 }
 
+enum ColorPalette: String, CaseIterable, Sendable {
+    case fileType = "File Type"
+    case cleanupGuidance = "Cleanup Guidance"
+
+    func color(for node: FileNode, category: CleanupCategory?) -> Color {
+        if self == .cleanupGuidance, let category { return category.color }
+        return FileTypeColors.color(for: node)
+    }
+}
+
+extension CleanupCategory {
+    var label: String {
+        switch self {
+        case .regenerable: return "Regenerable"
+        case .review: return "Review"
+        case .manageThroughApp: return "Manage through app"
+        case .preserve: return "Preserve"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .regenerable: return "arrow.triangle.2.circlepath"
+        case .review: return "magnifyingglass"
+        case .manageThroughApp: return "app.badge"
+        case .preserve: return "lock.fill"
+        case .unknown: return "questionmark.circle"
+        }
+    }
+
+    // Opaque swatches with contrast for black chart labels and light or dark backgrounds.
+    var chartColor: ChartColor {
+        switch self {
+        case .regenerable: return ChartColor(red: 0.06, green: 0.59, blue: 0.30)
+        case .review: return ChartColor(red: 0.62, green: 0.52, blue: 0.02)
+        case .manageThroughApp: return ChartColor(red: 0.87, green: 0.37, blue: 0.03)
+        case .preserve: return ChartColor(red: 0.89, green: 0.23, blue: 0.27)
+        case .unknown: return ChartColor(red: 0.51, green: 0.51, blue: 0.54)
+        }
+    }
+
+    var color: Color { chartColor.color }
+}
+
 enum FileTypeColors {
     static func color(for node: FileNode) -> Color {
         chartColor(for: node).color

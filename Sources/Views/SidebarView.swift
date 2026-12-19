@@ -18,6 +18,20 @@
 
 import SwiftUI
 
+/// OutlineGroup requests the children of expanded folders. Resolve those
+/// edges lazily from their parent, without building a parallel folder tree.
+private struct OutlineFolder: Identifiable {
+    let node: FileNode
+    let cursor: CleanupCursor?
+    var id: String { node.id }
+
+    var children: LazyMapCollection<[FileNode], OutlineFolder>? {
+        node.directoryChildren?.lazy.map { child in
+            OutlineFolder(node: child, cursor: cursor?.child(child))
+        }
+    }
+}
+
 struct SidebarView: View {
     @EnvironmentObject var viewModel: AppViewModel
     
@@ -25,8 +39,9 @@ struct SidebarView: View {
         List(selection: selectedNodeBinding) {
             if let root = viewModel.rootNode {
                 Section("Scanned Location") {
-                    OutlineGroup(root, children: \.directoryChildren) { node in
-                        SidebarRow(node: node)
+                    let folder = OutlineFolder(node: root, cursor: viewModel.cleanupResolver?.cursor(for: root))
+                    OutlineGroup(folder, children: \.children) { entry in
+                        SidebarRow(node: entry.node, cursor: entry.cursor)
                     }
                 }
             }
@@ -147,11 +162,11 @@ private struct VolumeAccessItem: View {
 struct SidebarRow: View {
     @EnvironmentObject var viewModel: AppViewModel
     let node: FileNode
+    let cursor: CleanupCursor?
     
     var body: some View {
         HStack {
-            Image(systemName: "folder")
-                .foregroundStyle(FileTypeColors.color(for: node))
+            ItemIcon(node: node, symbol: "folder", cursor: cursor)
             
             Text(node.displayName)
                 .lineLimit(1)

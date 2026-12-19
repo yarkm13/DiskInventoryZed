@@ -29,6 +29,7 @@ Disk Inventory Zed is a native macOS application that visualizes disk usage with
 - **Breadcrumb Navigation** — Easy traversal up and down the directory tree
 - **Dark Mode** — Native support for macOS dark mode
 - **File Type Colors** — Files colored by extension type for quick visual identification
+- **Cleanup Guidance** — Color the scan by cleanup category and see why an item matched
 - **Storage Intelligence** — Largest files, old large files, and same-size duplicate discovery
 - **Verified Duplicates** — Cancellable sample-first and full-file SHA-256 verification, including copies with different names
 - **Scan Comparison** — Compare a current scan with a versioned snapshot to find additions, removals, growth, and reclaimed space
@@ -116,6 +117,10 @@ The DMG installer includes:
 The analysis sidebar goes beyond the classic Disk Inventory X workflow:
 
 - **Types** aggregates storage by extension.
+- **Cleanup** switches the scan to guidance colors. Click a category to highlight
+  matches in the treemap or sunburst. Use **Clear filter** to remove the highlight
+  or switch tabs to restore file type colors. Even green items may contain your
+  work. Check the contents and your backups before moving anything to Trash.
 - **Largest** finds the largest files anywhere in the scanned tree.
 - **Review** highlights old large files and files with the same byte size. Duplicate
   candidates are intentionally labeled as possibilities until the app verifies their full SHA-256
@@ -124,6 +129,20 @@ The analysis sidebar goes beyond the classic Disk Inventory X workflow:
   growth, reductions, additions, and removals.
 - **Selection** distinguishes logical size from space allocated on disk, which matters for sparse
   files, clones, and hard links.
+
+### Editing cleanup rules
+
+Edit [CleanupRules.json](Sources/Resources/CleanupRules.json) in the source tree
+and increment `version`. To add a rule, copy a similar entry, give it a unique
+`id` and adjust its match, category, scope, reason and consequence. For example,
+`{"name": ".build", "siblingFile": "Package.swift"}` requires a scanned manifest
+beside the build folder. A `subtree` rule covers every scanned descendant.
+
+Follow the [rule guide](docs/cleanup-rules.md) to update the expected version
+and add a matching test and a near miss. Run `swift test --filter CleanupResolverTests`.
+Quit the running app, then run `./build.sh && open ./DiskInventoryZed.app`.
+The app loads the bundled rules once per run. A missing or invalid catalog
+disables guidance and leaves file type colors available.
 
 ## Architecture
 

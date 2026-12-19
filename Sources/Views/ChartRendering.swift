@@ -52,10 +52,12 @@ struct ChartColor: Sendable, Equatable {
 struct ChartHighlight: Sendable, Equatable {
     let selectedExtension: String?
     let searchQuery: String
+    let selectedCategory: CleanupCategory?
 
-    init(selectedExtension: String?, searchQuery: String) {
+    init(selectedExtension: String?, searchQuery: String, selectedCategory: CleanupCategory? = nil) {
         self.selectedExtension = selectedExtension?.lowercased()
         self.searchQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.selectedCategory = selectedCategory
     }
 }
 

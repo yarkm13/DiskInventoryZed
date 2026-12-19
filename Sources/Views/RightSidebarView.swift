@@ -12,6 +12,7 @@ struct RightSidebarView: View {
 
     private enum AnalysisSection: String, CaseIterable, Identifiable {
         case types = "Types"
+        case cleanup = "Cleanup"
         case largest = "Largest"
         case review = "Review"
         case changes = "Changes"
@@ -29,6 +30,7 @@ struct RightSidebarView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .controlSize(.small)
             .labelsHidden()
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
@@ -37,6 +39,8 @@ struct RightSidebarView: View {
                 switch section {
                 case .types:
                     fileTypes
+                case .cleanup:
+                    cleanupGuidance
                 case .largest:
                     largestFiles
                 case .review:
@@ -48,9 +52,18 @@ struct RightSidebarView: View {
             .frame(maxHeight: .infinity)
 
             Divider()
-            selectionInspector
-                .frame(minHeight: 245, idealHeight: 280, maxHeight: 330)
+            ScrollView {
+                selectionInspector
+            }
+            .frame(minHeight: 245, idealHeight: 280, maxHeight: 330)
         }
+        .onAppear { syncPalette(section) }
+        .onChange(of: section) { syncPalette($0) }
+    }
+
+    private func syncPalette(_ section: AnalysisSection) {
+        viewModel.colorPalette = section == .cleanup ? .cleanupGuidance : .fileType
+        if section != .cleanup { viewModel.selectedCategory = nil }
     }
 
     private var scanSummary: some View {
@@ -154,6 +167,54 @@ struct RightSidebarView: View {
                             stat: stat,
                             isSelected: viewModel.selectedExtension == stat.ext
                         )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .listStyle(.plain)
+            }
+        }
+    }
+
+    private var cleanupGuidance: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Colors by cleanup guidance")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if viewModel.selectedCategory != nil {
+                    Button("Clear filter") {
+                        viewModel.selectedCategory = nil
+                    }
+                    .font(.system(size: 10))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 12)
+
+            if !viewModel.guidanceAvailable {
+                Text("Cleanup Guidance is unavailable because its rules could not be loaded. Showing file types.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                Spacer()
+            } else {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("These labels can be wrong. Even green items may contain your work. Check the contents and your backups before moving anything to Trash.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 10))
+                .padding(.horizontal, 12)
+                .accessibilityElement(children: .combine)
+
+                List(CleanupCategory.allCases, id: \.self) { category in
+                    Button {
+                        viewModel.selectedCategory = viewModel.selectedCategory == category ? nil : category
+                    } label: {
+                        CleanupCategoryRow(category: category, isSelected: viewModel.selectedCategory == category)
                     }
                     .buttonStyle(.plain)
                 }
@@ -405,15 +466,15 @@ struct RightSidebarView: View {
 
             if let node = viewModel.selectedNode ?? viewModel.currentNode {
                 HStack(spacing: 8) {
-                    Image(systemName: icon(for: node))
+                    ItemIcon(node: node, symbol: icon(for: node))
                         .font(.system(size: 18))
-                        .foregroundStyle(FileTypeColors.color(for: node))
                     Text(node.displayName)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(2)
                 }
 
                 Divider()
+                GuidanceDetails(node: node)
                 DetailItem(label: "Kind", value: kindName(for: node))
                 DetailItem(label: "On disk", value: node.formattedSize)
                 DetailItem(label: "Logical", value: node.formattedLogicalSize)
@@ -579,6 +640,35 @@ struct ExtensionRow: View {
     }
 }
 
+private struct CleanupCategoryRow: View {
+    let category: CleanupCategory
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(category.color)
+                .frame(width: 14, height: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                GuidanceLabel(category: category)
+                    .font(.system(size: 11, weight: .medium))
+                Text(category.meaning)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .background(isSelected ? Color.accentColor.opacity(0.15) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 private struct NodeInsightRow: View {
     let node: FileNode
     let action: () -> Void
@@ -586,8 +676,7 @@ private struct NodeInsightRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                Image(systemName: "doc")
-                    .foregroundStyle(FileTypeColors.color(for: node))
+                ItemIcon(node: node, symbol: "doc")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.displayName)
                         .lineLimit(1)

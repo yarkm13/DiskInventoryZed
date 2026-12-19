@@ -22,6 +22,7 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 install -m 755 "$BINARY_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 install -m 644 "Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+install -m 644 "Sources/Resources/CleanupRules.json" "$APP_BUNDLE/Contents/Resources/CleanupRules.json"
 
 if [ -f "images/AppIcon.icns" ]; then
     install -m 644 "images/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"

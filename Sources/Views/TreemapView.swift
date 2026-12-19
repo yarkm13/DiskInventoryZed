@@ -27,6 +27,7 @@ struct TreemapLayoutKey: Equatable, Sendable {
     let sizeThreshold: Int64
     /// Identifies the committed tree, so an edited folder with the same ID never reuses old geometry.
     let revision: Int
+    var palette: ColorPalette = .fileType
 }
 
 /// Everything that changes what the treemap looks like.
@@ -65,14 +66,16 @@ struct TreemapView: View {
                 nodeID: node.id,
                 size: geometry.size,
                 sizeThreshold: viewModel.sizeThreshold,
-                revision: revision
+                revision: revision,
+                palette: viewModel.colorPalette
             )
             let renderKey = TreemapRenderKey(
                 layout: layoutKey,
                 scale: displayScale,
                 highlight: ChartHighlight(
                     selectedExtension: viewModel.selectedExtension,
-                    searchQuery: viewModel.searchQuery
+                    searchQuery: viewModel.searchQuery,
+                    selectedCategory: layoutKey.palette == .cleanupGuidance ? viewModel.selectedCategory : nil
                 ),
                 isStopped: isStopped,
                 drawRequest: drawRequest
@@ -211,12 +214,14 @@ struct TreemapView: View {
 
         let node = self.node
         let reusableRects = rendering?.layout == key.layout ? rendering?.rects : nil
+        let cursor = reusableRects == nil ? viewModel.chartCursor(for: node) : nil
         do {
             let result = try await runChartWork {
                 let rects = try reusableRects ?? TreemapLayoutEngine.layout(
                     node: node,
                     size: key.layout.size,
-                    sizeThreshold: key.layout.sizeThreshold
+                    sizeThreshold: key.layout.sizeThreshold,
+                    cursor: cursor
                 )
                 let image = try TreemapLayoutEngine.draw(
                     rects: rects,
@@ -251,7 +256,9 @@ struct TreemapView: View {
 
 /// Layout and drawing for the treemap. Everything here is safe to run off the main thread.
 enum TreemapLayoutEngine {
-    static func layout(node: FileNode, size: CGSize, sizeThreshold: Int64) throws -> [TreemapRect] {
+    static func layout(
+        node: FileNode, size: CGSize, sizeThreshold: Int64, cursor: CleanupCursor? = nil
+    ) throws -> [TreemapRect] {
         let rect = CGRect(origin: .zero, size: size)
         guard rect.width > 1, rect.height > 1 else { return [] }
 
@@ -262,7 +269,7 @@ enum TreemapLayoutEngine {
         result.reserveCapacity(min(4_096, maximumRectangles))
         var workCounter = 0
 
-        func appendChildren(of parent: FileNode, in parentRect: CGRect, depth: Int) throws {
+        func appendChildren(of parent: FileNode, in parentRect: CGRect, depth: Int, cursor: CleanupCursor?) throws {
             guard depth < maximumDepth,
                   result.count < maximumRectangles else {
                 return
@@ -312,22 +319,25 @@ enum TreemapLayoutEngine {
                     headerHeight = childRect.minY - layout.rect.minY
                 }
                 let hasChildren = expands && childRect.width > 2 && childRect.height > 2
+                let childCursor = cursor?.child(layout.node)
+                let category = childCursor?.category
 
                 result.append(TreemapRect(
                     id: result.count,
                     node: layout.node,
                     rect: layout.rect,
-                    color: FileTypeColors.chartColor(for: layout.node),
+                    color: category?.chartColor ?? FileTypeColors.chartColor(for: layout.node),
+                    category: category,
                     depth: depth,
                     headerHeight: hasChildren ? headerHeight : 0
                 ))
 
                 guard hasChildren else { continue }
-                try appendChildren(of: layout.node, in: childRect, depth: depth + 1)
+                try appendChildren(of: layout.node, in: childRect, depth: depth + 1, cursor: childCursor)
             }
         }
 
-        try appendChildren(of: node, in: rect, depth: 0)
+        try appendChildren(of: node, in: rect, depth: 0, cursor: cursor)
         return result
     }
 
@@ -350,7 +360,11 @@ enum TreemapLayoutEngine {
                 let isDirectory = node.isDirectory
 
                 var opacity: CGFloat = 1
-                if let selectedExtension = highlight.selectedExtension {
+                if let selectedCategory = highlight.selectedCategory {
+                    if treemapRect.category != selectedCategory {
+                        opacity = isDirectory ? 0.45 : 0.12
+                    }
+                } else if let selectedExtension = highlight.selectedExtension {
                     if isDirectory {
                         opacity = 0.45
                     } else if (node.extension?.lowercased() ?? "") != selectedExtension {
@@ -498,6 +512,7 @@ struct TreemapRect: Identifiable, Sendable {
     let node: FileNode
     let rect: CGRect
     let color: ChartColor
+    let category: CleanupCategory?
     let depth: Int
     /// Height of the title strip above this folder's children; 0 when it shows no children.
     var headerHeight: CGFloat = 0
@@ -555,6 +570,7 @@ struct TreemapTooltip: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
+            GuidanceDetails(node: rect.node)
         }
         .padding(8)
         .background(.ultraThinMaterial)

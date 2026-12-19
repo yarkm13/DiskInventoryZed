@@ -1,0 +1,265 @@
+{
+  "version": 2,
+  "rules": [
+    {
+      "id": "xcode.derived-data",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Developer", "Xcode", "DerivedData"] },
+      "priority": 100,
+      "reason": "Xcode uses this folder for build products and indexes.",
+      "consequence": "Rebuilding projects and indexing source files can take time."
+    },
+    {
+      "id": "swiftpm.build",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": ".build", "siblingFile": "Package.swift" },
+      "priority": 100,
+      "reason": "This .build folder sits beside a Swift package manifest.",
+      "consequence": "Swift may need to download dependencies and rebuild. Check for local edits in dependency checkouts."
+    },
+    {
+      "id": "downloads.disk-image",
+      "category": "review",
+      "kind": "file",
+      "scope": "item",
+      "match": { "homeDirectory": ["Downloads"], "extension": "dmg" },
+      "priority": 100,
+      "reason": "This disk image in Downloads may be an installer.",
+      "consequence": "It could be the only copy. Check its contents and whether you can download it again."
+    },
+    {
+      "id": "photos.library",
+      "category": "manage_through_app",
+      "kind": "package",
+      "scope": "subtree",
+      "match": { "extension": "photoslibrary" },
+      "priority": 100,
+      "reason": "This package is a Photos library.",
+      "consequence": "It may contain original photos and videos. Manage its contents in Photos."
+    },
+    {
+      "id": "xcode.archives",
+      "category": "preserve",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Developer", "Xcode", "Archives"] },
+      "priority": 100,
+      "reason": "Xcode keeps archived releases here.",
+      "consequence": "The archives may contain unique release builds and symbols needed to diagnose crashes."
+    },
+    {
+      "id": "git.metadata",
+      "category": "preserve",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": ".git" },
+      "priority": 100,
+      "reason": "Git stores repository history and configuration here.",
+      "consequence": "Local commits, branches and stashes may have no other copy."
+    },
+    {
+      "id": "user.caches",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Caches"] },
+      "priority": 100,
+      "reason": "macOS apps keep re-creatable cache data here.",
+      "consequence": "Apps may run slower, download data again or ask you to sign in until their caches are rebuilt."
+    },
+    {
+      "id": "xcode.device-support",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Developer", "Xcode", "iOS DeviceSupport"] },
+      "priority": 100,
+      "reason": "Xcode copies debug symbols from connected devices here.",
+      "consequence": "Xcode copies them again the next time the device connects, which can take several minutes."
+    },
+    {
+      "id": "simulator.caches",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Developer", "CoreSimulator", "Caches"] },
+      "priority": 100,
+      "reason": "Simulator keeps runtime caches here.",
+      "consequence": "Simulators may start more slowly while the caches are rebuilt."
+    },
+    {
+      "id": "npm.cache",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": [".npm", "_cacache"] },
+      "priority": 100,
+      "reason": "npm keeps its package download cache here.",
+      "consequence": "npm downloads packages again when a project needs them."
+    },
+    {
+      "id": "gradle.caches",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": [".gradle", "caches"] },
+      "priority": 100,
+      "reason": "Gradle keeps downloaded dependencies and build caches here.",
+      "consequence": "The next build downloads dependencies and rebuilds, which can take time."
+    },
+    {
+      "id": "node.modules",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": "node_modules", "siblingFile": "package.json" },
+      "priority": 100,
+      "reason": "This node_modules folder sits beside a package.json manifest.",
+      "consequence": "Reinstalling requires downloads and can pick different versions without a lockfile. Check for local patches."
+    },
+    {
+      "id": "cocoapods.pods",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": "Pods", "siblingFile": "Podfile" },
+      "priority": 100,
+      "reason": "This Pods folder sits beside a CocoaPods Podfile.",
+      "consequence": "Running pod install downloads the dependencies again. Check for local edits to pods."
+    },
+    {
+      "id": "cargo.target",
+      "category": "regenerable",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": "target", "siblingFile": "Cargo.toml" },
+      "priority": 100,
+      "reason": "This target folder sits beside a Rust Cargo.toml manifest.",
+      "consequence": "Cargo rebuilds the project and its dependencies, which can take a long time."
+    },
+    {
+      "id": "downloads.installer-package",
+      "category": "review",
+      "kind": "file",
+      "scope": "item",
+      "match": { "homeDirectory": ["Downloads"], "extension": "pkg" },
+      "priority": 100,
+      "reason": "This installer package in Downloads may already have been installed.",
+      "consequence": "It could be the only copy. Check whether you can download it again."
+    },
+    {
+      "id": "downloads.zip-archive",
+      "category": "review",
+      "kind": "file",
+      "scope": "item",
+      "match": { "homeDirectory": ["Downloads"], "extension": "zip" },
+      "priority": 100,
+      "reason": "This zip archive in Downloads may already have been extracted.",
+      "consequence": "It could be the only copy of its contents. Check before removing it."
+    },
+    {
+      "id": "finder.trash",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": [".Trash"] },
+      "priority": 100,
+      "reason": "These items are already in the Trash.",
+      "consequence": "Empty the Trash in Finder to free the space. Restore anything you still need first."
+    },
+    {
+      "id": "simulator.devices",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Developer", "CoreSimulator", "Devices"] },
+      "priority": 100,
+      "reason": "Simulator devices and the apps installed on them live here.",
+      "consequence": "Delete unused simulators in Xcode or with xcrun simctl. App data inside them may be unique."
+    },
+    {
+      "id": "ios.backups",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Application Support", "MobileSync", "Backup"] },
+      "priority": 100,
+      "reason": "Finder keeps iPhone and iPad backups here.",
+      "consequence": "A backup may be the only copy of device data. Manage backups in Finder."
+    },
+    {
+      "id": "mail.data",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Mail"] },
+      "priority": 100,
+      "reason": "Mail keeps mailboxes and attachments here.",
+      "consequence": "Some messages may exist only on this Mac. Manage storage in Mail."
+    },
+    {
+      "id": "messages.data",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Messages"] },
+      "priority": 100,
+      "reason": "Messages keeps conversation history and attachments here.",
+      "consequence": "Conversations may have no other copy. Manage attachments in Messages."
+    },
+    {
+      "id": "icloud.drive",
+      "category": "manage_through_app",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Mobile Documents"] },
+      "priority": 100,
+      "reason": "iCloud Drive keeps its local files here.",
+      "consequence": "Removing files here can delete them from iCloud on every device. Manage them in Finder."
+    },
+    {
+      "id": "music.library",
+      "category": "manage_through_app",
+      "kind": "package",
+      "scope": "subtree",
+      "match": { "extension": "musiclibrary" },
+      "priority": 100,
+      "reason": "This package is a Music library.",
+      "consequence": "It holds your library database and may hold media files. Manage it in Music."
+    },
+    {
+      "id": "hg.metadata",
+      "category": "preserve",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": ".hg" },
+      "priority": 100,
+      "reason": "Mercurial stores repository history here.",
+      "consequence": "Local commits may have no other copy."
+    },
+    {
+      "id": "svn.metadata",
+      "category": "preserve",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "name": ".svn" },
+      "priority": 100,
+      "reason": "Subversion stores working-copy metadata here.",
+      "consequence": "Uncommitted changes and working-copy state can be lost."
+    },
+    {
+      "id": "user.keychains",
+      "category": "preserve",
+      "kind": "directory",
+      "scope": "subtree",
+      "match": { "homePath": ["Library", "Keychains"] },
+      "priority": 100,
+      "reason": "macOS stores your keychains here.",
+      "consequence": "Removing them can delete saved passwords, certificates and keys."
+    }
+  ]
+}
